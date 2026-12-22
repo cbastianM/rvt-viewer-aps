@@ -1,0 +1,16 @@
+bin/
+obj/
+.vs/
+publish/
+output/
+.claude/
+*.user
+*.dll
+*.exe
+*.pdb
+*.rvt
+*.rfa
+*.rte
+*.dwg
+*.bak
+aps-credentials.json

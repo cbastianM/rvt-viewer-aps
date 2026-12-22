@@ -1,0 +1,92 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <title>RTV Viewer</title>
+  <!-- Autodesk Viewer v7 (Model Derivative, SVF2) -->
+  <link rel="stylesheet" href="https://developer.api.autodesk.com/modelderivative/v2/viewers/7.*/style.min.css" />
+  <script src="https://developer.api.autodesk.com/modelderivative/v2/viewers/7.*/viewer3D.min.js"></script>
+  <style>
+    html, body { margin: 0; height: 100%; width: 100%; overflow: hidden; background: #2b3340; }
+    #viewer { position: absolute; inset: 0; }
+    #msg {
+      position: absolute; top: 10px; left: 10px; z-index: 10;
+      color: #fff; font-family: "Segoe UI", sans-serif; font-size: 14px;
+      background: rgba(0, 0, 0, 0.45); padding: 4px 8px; border-radius: 4px;
+    }
+  </style>
+</head>
+<body>
+  <div id="viewer"></div>
+  <div id="msg"></div>
+
+  <script>
+    // Comunicación con la app WPF mediante WebView2 (window.chrome.webview).
+    const post = (message) => window.chrome.webview.postMessage(message);
+    const msg = document.getElementById('msg');
+    const setMsg = (text) => { msg.textContent = text || ''; };
+
+    let viewer = null;
+    let ready = false;
+    let pendingUrn = null;
+    let pendingTokenCallback = null;
+
+    window.chrome.webview.addEventListener('message', (event) => {
+      const data = event.data;
+      if (data.type === 'token' && pendingTokenCallback) {
+        const callback = pendingTokenCallback;
+        pendingTokenCallback = null;
+        callback(data.token, data.expiresIn);
+      } else if (data.type === 'load') {
+        loadModel(data.urn);
+      } else if (data.type === 'error') {
+        setMsg(data.message);
+      }
+    });
+
+    Autodesk.Viewing.Initializer(
+      {
+        env: 'AutodeskProduction2',
+        api: 'streamingV2',
+        // El Viewer pide token; la app WPF lo genera con las credenciales APS del usuario.
+        getAccessToken: (onTokenReady) => {
+          pendingTokenCallback = onTokenReady;
+          post({ type: 'needToken' });
+        },
+      },
+      () => {
+        viewer = new Autodesk.Viewing.GuiViewer3D(document.getElementById('viewer'));
+        viewer.start();
+        viewer.addEventListener(Autodesk.Viewing.GEOMETRY_LOADED_EVENT, () => setMsg(''));
+        ready = true;
+        post({ type: 'ready' });
+        if (pendingUrn) {
+          loadModel(pendingUrn);
+          pendingUrn = null;
+        }
+      }
+    );
+
+    function loadModel(urn) {
+      if (!ready) {
+        pendingUrn = urn;
+        return;
+      }
+      setMsg('Cargando modelo...');
+      viewer.getAllModels().forEach((model) => viewer.unloadModel(model));
+      Autodesk.Viewing.Document.load(
+        'urn:' + urn,
+        (doc) => {
+          const geometry = doc.getRoot().getDefaultGeometry();
+          if (!geometry) {
+            setMsg('El modelo no contiene geometría 3D.');
+            return;
+          }
+          viewer.loadDocumentNode(doc, geometry);
+        },
+        (code, message) => setMsg(`No se pudo cargar el modelo (${code}): ${message}`)
+      );
+    }
+  </script>
+</body>
+</html>
